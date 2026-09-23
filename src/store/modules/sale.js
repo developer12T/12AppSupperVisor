@@ -6,6 +6,7 @@ export const useSale = defineStore('targetSale', {
     target: {},
     targetProduct: [],
     productPigeon: [],
+    targetPigeon: [],
     message: ''
   }),
   actions: {
@@ -47,6 +48,20 @@ export const useSale = defineStore('targetSale', {
         console.log('productPigeon', this.productPigeon)
       } catch (error) {
         this.productPigeon = []
+        console.error(error)
+      }
+    },
+
+    async getTargetPigeon (area, period) {
+      try {
+        const response = await api.get(
+          `/api/cash/order/getTargetPigeon?area=${area}&period=${period}`
+        )
+        const result = response.data.data
+        this.targetPigeon = result
+        console.log('targetPigeon', this.targetPigeon)
+      } catch (error) {
+        this.targetPigeon = []
         console.error(error)
       }
     }

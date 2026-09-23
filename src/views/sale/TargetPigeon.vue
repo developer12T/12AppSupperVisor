@@ -1,37 +1,68 @@
 <template>
     <div class="target-page">
-        <LoadingOverlay :show="isLoading" text="กำลังโหลดข้อมูล..." />
+        <LoadingOverlay :show="isLoading || isExporting" :text="isExporting ? exportProgressText : 'กำลังโหลดข้อมูล...'" />
         <!-- Header -->
         <header class="header">
             <h1>🕊️ เป้าหมายนกพิราบ เขต: {{ area }}</h1>
-            <div class="date-picker-wrapper">
-                <VueDatePicker 
-                    v-model="dateRange" 
-                    range 
-                    @update:model-value="onDateRangeChange" 
-                    placeholder="เลือกช่วงวันที่"
-                    :enable-time-picker="false"
-                />
+            <div class="header-actions">
+                <div class="date-picker-wrapper">
+                    <VueDatePicker
+                        v-model="dateRange"
+                        range
+                        @update:model-value="onDateRangeChange"
+                        placeholder="เลือกช่วงวันที่"
+                        :enable-time-picker="false"
+                    />
+                </div>
+                <button class="btn-export" :disabled="isExporting" @click="openExportModal">
+                    {{ isExporting ? 'กำลังออกไฟล์...' : '📥 Export Excel (ทุกเขต)' }}
+                </button>
             </div>
         </header>
+
+        <!-- Export code modal -->
+        <div v-if="showCodeModal" class="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-50"
+            @click.self="cancelExportModal">
+            <div class="bg-white rounded-lg shadow-lg p-6 w-full max-w-xs mx-4">
+                <h3 class="text-lg font-semibold mb-3">กรอกรหัสก่อน Export ไฟล์</h3>
+                <input
+                    v-model="codeInput"
+                    type="password"
+                    inputmode="numeric"
+                    placeholder="รหัส"
+                    class="input input-bordered w-full mb-1"
+                    style="border:1px solid #dcdcdc;border-radius:8px;padding:10px 12px;font-size:14px;"
+                    @keyup.enter="confirmExportCode"
+                />
+                <div v-if="codeError" class="text-red-600 text-sm mt-1">{{ codeError }}</div>
+                <div class="flex justify-end gap-2 mt-4">
+                    <button class="btn-modal cancel" @click="cancelExportModal">ยกเลิก</button>
+                    <button class="btn-modal confirm" @click="confirmExportCode">ยืนยัน</button>
+                </div>
+            </div>
+        </div>
 
         <!-- Summary cards -->
         <section class="summary-cards">
             <div class="card target">
-                <div class="label">เป้าหมายยอดขาย</div>
-                <div class="value">{{ formatCurrency(TARGET_SALES) }}</div>
+                <div class="label">เป้าหมาย (ลัง)</div>
+                <div class="value">{{ totalTarget.toLocaleString('th-TH') }}</div>
             </div>
             <div class="card sales">
-                <div class="label">ยอดขาย</div>
-                <div class="value">{{ formatCurrency(totalSales) }}</div>
+                <div class="label">ยอดขาย (ลัง)</div>
+                <div class="value">{{ totalAchievedQty.toLocaleString('th-TH') }}</div>
             </div>
             <div class="card diff">
-                <div class="label">ผลต่าง (ยอดขาย - เป้าหมาย)</div>
-                <div class="value" :class="{ above: diff >= 0, below: diff < 0 }">{{ formatCurrency(diff) }}</div>
+                <div class="label">ผลต่าง (ยอดขาย - เป้าหมาย) (ลัง)</div>
+                <div class="value" :class="{ above: diff >= 0, below: diff < 0 }">{{ diff.toLocaleString('th-TH') }}</div>
             </div>
             <div class="card percent-card">
                 <div class="label">เปอร์เซ็นต์ของเป้า</div>
                 <div class="value" :class="{ above: percent >= 100, below: percent < 100 }">{{ percentText || (percent !== null && percent !== undefined ? percent + '%' : '0%') }}</div>
+            </div>
+            <div class="card sales-baht">
+                <div class="label">ยอดขายรวม (บาท)</div>
+                <div class="value">{{ formatCurrency(totalSales) }}</div>
             </div>
         </section>
 
@@ -43,19 +74,23 @@
                         <tr>
                             <th @click="setSort('productId')">รหัสสินค้า</th>
                             <th @click="setSort('productName')">สินค้า</th>
-                            <th class="num" @click="setSort('quantity')">ยอดหน่วย</th>
+                            <th class="num" @click="setSort('target')">เป้าหมาย (ลัง)</th>
+                            <th class="num" @click="setSort('quantity')">ยอดลัง</th>
                             <th class="num" @click="setSort('sales')">ยอดขาย</th>
+                            <th class="num" @click="setSort('percent')">% เป้า</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-for="r in visibleRows" :key="r.id">
                             <td data-label="รหัสสินค้า">{{ r.productId }}</td>
                             <td data-label="สินค้า">{{ r.productName || '-' }}</td>
-                            <td class="num" data-label="ยอดหน่วย">{{ r.quantityText }}</td>
+                            <td class="num" data-label="เป้าหมาย (ลัง)">{{ r.target > 0 ? r.target.toLocaleString('th-TH') : '-' }}</td>
+                            <td class="num" data-label="ยอดลัง">{{ r.quantityText }}</td>
                             <td class="num" data-label="ยอดขาย">{{ formatCurrency(r.sales) }}</td>
+                            <td class="num" data-label="% เป้า" :class="{ above: r.percent >= 100, below: r.percent < 100 }">{{ r.target > 0 ? `${r.percent}%` : '-' }}</td>
                         </tr>
                         <tr v-if="visibleRows.length === 0">
-                            <td colspan="4" class="empty">No data / ไม่มีข้อมูล</td>
+                            <td colspan="6" class="empty">No data / ไม่มีข้อมูล</td>
                         </tr>
                     </tbody>
                 </table>
@@ -69,7 +104,10 @@
 import VueDatePicker from '@vuepic/vue-datepicker';
 import '@vuepic/vue-datepicker/dist/main.css'
 import { computed, onMounted, ref } from 'vue'
+import * as XLSX from 'xlsx'
+import { useFilter } from '../../store/modules/filter'
 import { useSale } from '../../store/modules/sale'
+import { useStoresStore } from '../../store/modules/store'
 import { pad2 } from '../../utils/format'
 import LoadingOverlay from '../LoadingOverlay.vue'
 
@@ -83,9 +121,14 @@ export interface PigeonRow {
     quantityText: string // แสดงผลหน่วยสำหรับผู้ใช้งาน
     unit?: string
     sales: number        // บาท
+    target: number        // เป้าหมายรายสินค้า (ลัง)
+    achievedQty: number    // จำนวนลังที่ขายได้จริง เทียบกับ target
+    percent: number        // % ของเป้าหมายรายสินค้า (ลัง)
 }
 
 const saleStore = useSale();
+const filterStore = useFilter();
+const storesStore = useStoresStore();
 
 // ---- Data ----
 const rows = ref<PigeonRow[]>([])
@@ -95,11 +138,13 @@ const dateRange = ref<Date[]>([]);
 const startDate = ref('') // e.g. "20250801"
 const endDate = ref('') // e.g. "20250831"
 const isLoading = ref(false)
+const isExporting = ref(false)
+const exportProgressText = ref('กำลังออกไฟล์...')
 
 let area = localStorage.getItem('area')
 
 // ---- Sorting ----
-const sortKey = ref<'productId' | 'productName' | 'quantity' | 'sales'>('productId')
+const sortKey = ref<'productId' | 'productName' | 'quantity' | 'sales' | 'target' | 'percent'>('productId')
 const sortDir = ref<1 | -1>(1) // default ascending for productId
 
 function setSort(key: typeof sortKey.value) {
@@ -138,7 +183,6 @@ const sortedRows = computed(() => {
 const visibleRows = computed(() => sortedRows.value)
 
 // ---- Summary / target ----
-const TARGET_SALES = 178000
 function parseNumber(value: any) {
     const numeric = String(value).replace(/[^0-9.-]+/g, '')
     const parsed = Number(numeric)
@@ -147,16 +191,23 @@ function parseNumber(value: any) {
 const totalSales = computed(() => {
     return rows.value.reduce((sum, row) => sum + parseNumber(row.sales), 0)
 })
+const totalTarget = computed(() => {
+    return rows.value.reduce((sum, row) => sum + parseNumber(row.target), 0)
+})
+const totalAchievedQty = computed(() => {
+    // นับเฉพาะสินค้าที่มีเป้าหมาย (ตัดสินค้าที่ไม่มีเป้าออกจากผลรวมเทียบเป้าทั้งหมด)
+    return rows.value.reduce((sum, row) => sum + (row.target > 0 ? parseNumber(row.achievedQty) : 0), 0)
+})
 const percent = computed(() => {
-    if (TARGET_SALES === 0) return 0
-    const result = (totalSales.value / TARGET_SALES) * 100
+    if (totalTarget.value === 0) return 0
+    const result = (totalAchievedQty.value / totalTarget.value) * 100
     return Math.round(result)
 })
 const percentText = computed(() => {
     return `${percent.value}%`
 })
 const diff = computed(() => {
-    return Math.round(totalSales.value - TARGET_SALES)
+    return Math.round(totalAchievedQty.value - totalTarget.value)
 })
 
 // ---- Utils ----
@@ -204,28 +255,12 @@ function formatPigeonQuantity(item: any, fallbackQty: number, fallbackUnit: stri
     return `${quantity} หีบ`
 }
 
-async function onDateRangeChange() {
-    if (!dateRange.value || dateRange.value.length < 2) return
-    
-    isLoading.value = true
-    
-    const startD = dateRange.value[0]
-    const endD = dateRange.value[1]
-    
-    const startYear = startD.getFullYear()
-    const startMonth = pad2(startD.getMonth() + 1)
-    const startDay = pad2(startD.getDate())
-    
-    const endYear = endD.getFullYear()
-    const endMonth = pad2(endD.getMonth() + 1)
-    const endDay = pad2(endD.getDate())
-    
-    startDate.value = `${startYear}${startMonth}${startDay}`
-    endDate.value = `${endYear}${endMonth}${endDay}`
-    
-    // เรียก API getProductPigeon
-    await saleStore.getProductPigeon(startDate.value, endDate.value, area)
-        rows.value = (saleStore.productPigeon || []).map((item: any, idx: number) => {
+function mapPigeonRows(list: any[], targetList: any[]): PigeonRow[] {
+    const targetMap = new Map(
+        (targetList || []).map((t: any) => [String(t.item_code), Number(t.tg) || 0])
+    )
+
+    return (list || []).map((item: any, idx: number) => {
         // Prefer backend-provided display text when available (no frontend calculation)
         const backendText = (
             item.quantityText || item.qtyText || item.quantity_text || item.qty_text || item.displayQuantity || item.display_qty || ''
@@ -269,18 +304,155 @@ async function onDateRangeChange() {
             }
         }
 
+        const productId = item.productId || item.id || '-'
+        const sales = item.sales || item.amount || 0
+        const target = targetMap.get(String(productId)) || 0
+        // เป้าหมายเก็บเป็นจำนวนลัง (CTN) เทียบกับจำนวนลังที่ขายได้จริง
+        const achievedQty = Number(item.quantityCTN ?? quantity ?? 0)
+        const percent = target > 0 ? Math.round((achievedQty / target) * 100) : 0
+
         return {
             id: `pigeon-${idx}-${Math.random()}`,
-            productId: item.productId || item.id || '-',
+            productId,
             productName: item.productName || item.name || '-',
             quantity,
             quantityText,
             unit,
-            sales: item.sales || item.amount || 0
+            sales,
+            target,
+            achievedQty,
+            percent
         }
     })
-    
+}
+
+async function onDateRangeChange() {
+    if (!dateRange.value || dateRange.value.length < 2) return
+
+    isLoading.value = true
+
+    const startD = dateRange.value[0]
+    const endD = dateRange.value[1]
+
+    const startYear = startD.getFullYear()
+    const startMonth = pad2(startD.getMonth() + 1)
+    const startDay = pad2(startD.getDate())
+
+    const endYear = endD.getFullYear()
+    const endMonth = pad2(endD.getMonth() + 1)
+    const endDay = pad2(endD.getDate())
+
+    startDate.value = `${startYear}${startMonth}${startDay}`
+    endDate.value = `${endYear}${endMonth}${endDay}`
+    const period = startDate.value.slice(0, 6) // YYYYMM
+
+    // เรียก API getProductPigeon และ getTargetPigeon
+    await Promise.all([
+        saleStore.getProductPigeon(startDate.value, endDate.value, area),
+        saleStore.getTargetPigeon(area, period)
+    ])
+    rows.value = mapPigeonRows(saleStore.productPigeon, saleStore.targetPigeon)
+
     isLoading.value = false
+}
+
+const EXPORT_CODE = '2020'
+const showCodeModal = ref(false)
+const codeInput = ref('')
+const codeError = ref('')
+
+function openExportModal() {
+    if (!dateRange.value || dateRange.value.length < 2) return
+    if (isExporting.value) return
+    codeInput.value = ''
+    codeError.value = ''
+    showCodeModal.value = true
+}
+
+function cancelExportModal() {
+    showCodeModal.value = false
+    codeInput.value = ''
+    codeError.value = ''
+}
+
+function confirmExportCode() {
+    if (codeInput.value !== EXPORT_CODE) {
+        codeError.value = 'รหัสไม่ถูกต้อง'
+        return
+    }
+    showCodeModal.value = false
+    runExportAllAreasExcel()
+}
+
+async function runExportAllAreasExcel() {
+    if (!dateRange.value || dateRange.value.length < 2) return
+    if (isExporting.value) return
+
+    isExporting.value = true
+    exportProgressText.value = 'กำลังดึงรายชื่อเขต...'
+
+    try {
+        // ดึงรายชื่อเขตทั้งหมดจากข้อมูลร้านค้า (ครอบคลุมทุกเขตที่มีร้านค้าจริง)
+        let areaList: string[] = []
+        const storeAreas = await storesStore.getAreaAllFromStore()
+        areaList = Array.from(new Set((storeAreas || []).map((a: any) => a.area).filter(Boolean)))
+
+        if (!areaList.length) {
+            // สำรอง: ดึงรายชื่อ zone ทั้งหมด แล้วดึง area ทั้งหมดในแต่ละ zone จากรายชื่อพนักงาน
+            await filterStore.getZone('cash', '')
+            const zoneList = (filterStore.zone || []).map((z: any) => z.zone).filter(Boolean)
+            if (zoneList.length) {
+                await filterStore.getAreaArray(zoneList, '')
+                areaList = Array.from(new Set((filterStore.area || []).map((a: any) => a.area).filter(Boolean)))
+            }
+        }
+        if (!areaList.length && area) {
+            areaList = [area]
+        }
+        areaList.sort()
+
+        const sheetData: any[][] = [
+            ['เขต', 'รหัสสินค้า', 'สินค้า', 'เป้าหมาย (ลัง)', 'ยอดลัง', 'ยอดขาย', '% เป้า']
+        ]
+        const period = startDate.value.slice(0, 6) // YYYYMM
+
+        for (let i = 0; i < areaList.length; i++) {
+            const areaCode = areaList[i]
+            exportProgressText.value = `กำลังดึงข้อมูลเขต ${areaCode} (${i + 1}/${areaList.length})...`
+
+            await Promise.all([
+                saleStore.getProductPigeon(startDate.value, endDate.value, areaCode),
+                saleStore.getTargetPigeon(areaCode, period)
+            ])
+            const areaRows = mapPigeonRows(saleStore.productPigeon, saleStore.targetPigeon)
+            if (!areaRows.length) continue
+
+            areaRows.forEach(r => {
+                sheetData.push([
+                    areaCode,
+                    r.productId,
+                    r.productName || '-',
+                    r.target,
+                    r.quantityText,
+                    r.sales,
+                    r.target > 0 ? `${r.percent}%` : '-'
+                ])
+            })
+        }
+
+        const worksheet = XLSX.utils.aoa_to_sheet(sheetData)
+        worksheet['!cols'] = [{ wch: 10 }, { wch: 16 }, { wch: 40 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 10 }]
+
+        const workbook = XLSX.utils.book_new()
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'เป้าหมายนกพิราบ')
+
+        const filename = `เป้าหมายนกพิราบ_${startDate.value}_${endDate.value}.xlsx`
+        XLSX.writeFile(workbook, filename)
+    } catch (error) {
+        console.error('Error exporting pigeon target excel:', error)
+    } finally {
+        isExporting.value = false
+    }
 }
 
 onMounted(async () => {
@@ -335,9 +507,58 @@ onMounted(async () => {
     }
 }
 
+.header-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+}
+
+@media (min-width: 768px) {
+    .header-actions {
+        flex-direction: row;
+        align-items: center;
+        width: auto;
+    }
+}
+
 .date-picker-wrapper {
     width: 100%;
     min-width: 200px;
+}
+
+.btn-export {
+    white-space: nowrap;
+    background: #0b7a4d;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-export:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.btn-modal {
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-modal.cancel {
+    background: #f0f0f0;
+    color: #333;
+}
+
+.btn-modal.confirm {
+    background: #0b7a4d;
+    color: #fff;
 }
 
 .summary-cards {
@@ -352,7 +573,7 @@ onMounted(async () => {
     background: #fff;
     border-radius: 10px;
     padding: 16px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.15);
 }
 .summary-cards .card.diff {
     flex: 1 1 260px;
@@ -439,6 +660,16 @@ onMounted(async () => {
 .table td.num,
 .table th.num {
     text-align: right;
+}
+
+.table td.num.above {
+    color: #2e7d32;
+    font-weight: 700;
+}
+
+.table td.num.below {
+    color: #c62828;
+    font-weight: 700;
 }
 
 .table .empty {
