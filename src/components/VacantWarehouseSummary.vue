@@ -8,16 +8,16 @@
                 <option value="order">ใบเบิกจริง</option>
             </select>
         </label>
-        <label>
+        <div class="w-44">
             <span class="block text-sm mb-1">วันที่เบิก ตั้งแต่</span>
-            <input :value="from" type="date" required :min="minDate" :max="maxDate" class="input input-info w-40"
-                @change="changeDate($event, 'from')" @blur="$event.target.value = from" />
-        </label>
-        <label>
+            <VueDatePicker :model-value="from" v-bind="PICKER" :min-date="toDate(minDate)" :max-date="toDate(maxDate)"
+                aria-label="วันที่เบิก ตั้งแต่" @update:model-value="changeDate($event, 'from')" />
+        </div>
+        <div class="w-44">
             <span class="block text-sm mb-1">ถึง</span>
-            <input :value="to" type="date" required :min="minDate" :max="maxDate" class="input input-info w-40"
-                @change="changeDate($event, 'to')" @blur="$event.target.value = to" />
-        </label>
+            <VueDatePicker :model-value="to" v-bind="PICKER" :min-date="toDate(minDate)" :max-date="toDate(maxDate)"
+                aria-label="ถึง" @update:model-value="changeDate($event, 'to')" />
+        </div>
         <label>
             <span class="block text-sm mb-1">WH ต้นทาง</span>
             <select :value="activeWarehouse" class="select select-info w-72" @change="warehouse = $event.target.value">
@@ -67,6 +67,8 @@
 <script setup>
 import { computed, ref } from 'vue'
 import * as XLSX from 'xlsx'
+import VueDatePicker from '@vuepic/vue-datepicker'
+import '@vuepic/vue-datepicker/dist/main.css'
 
 const TITLE = 'รายงานยอดเบิกหน่วยรถ'
 // width คือความกว้างคอลัมน์ในไฟล์ Excel
@@ -80,6 +82,16 @@ const COLUMNS = [
     { label: 'คลัง', width: 8 },
     { label: 'พนักงานขาย', width: 40 }
 ]
+
+// แสดงเป็น วัน/เดือน/ปี เสมอ ไม่ขึ้นกับภาษาของเบราว์เซอร์
+const PICKER = {
+    format: 'dd/MM/yyyy',
+    modelType: 'yyyy-MM-dd',
+    locale: 'th',
+    enableTimePicker: false,
+    autoApply: true,
+    clearable: false
+}
 
 const props = defineProps({
     plans: { type: Array, required: true },
@@ -105,11 +117,14 @@ const area = ref('')
 // วันที่ตามเวลาไทย รูปแบบ YYYY-MM-DD
 const thaiDate = time => new Date(time).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })
 
-// ข้ามค่าที่พิมพ์ยังไม่ครบ ถ้าเลือกวันเริ่มหลังวันสิ้นสุดให้เลื่อนอีกช่องตาม
-function changeDate({ target }, key) {
-    if (!target.validity.valid) return
-    const range = { from: props.from, to: props.to, [key]: target.value }
-    if (range.from > range.to) range.from = range.to = target.value
+const toDate = day => new Date(`${day}T00:00:00`)
+// 2026-11-26 -> 26-11-2026
+const fileDate = day => day.split('-').reverse().join('-')
+
+// ถ้าเลือกวันเริ่มหลังวันสิ้นสุดให้เลื่อนอีกช่องตาม
+function changeDate(day, key) {
+    const range = { from: props.from, to: props.to, [key]: day }
+    if (range.from > range.to) range.from = range.to = day
     emit('changeRange', range)
 }
 
@@ -183,8 +198,8 @@ function exportExcel() {
         TITLE,
         props.zone,
         sourceName,
-        `ตั้งแต่${props.from}`,
-        `ถึง${props.to}`,
+        `ตั้งแต่${fileDate(props.from)}`,
+        `ถึง${fileDate(props.to)}`,
         activeWarehouse.value && `WH${activeWarehouse.value}`,
         activeArea.value
     ]
