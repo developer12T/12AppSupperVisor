@@ -130,8 +130,10 @@
 <script setup>
 import { useRoute, useRouter } from 'vue-router'
 import { onMounted, ref } from 'vue'
-import { useWithdrawStore } from '../../store/modules/withdraw'
+import { useWithdrawStore, isM3Cutoff, M3_CUTOFF_MESSAGE } from '../../store/modules/withdraw'
 import Info from '../../views/Info.vue'
+import { toast } from 'vue3-toastify'
+import 'vue3-toastify/dist/index.css'
 
 // Inline modern Info component with <script setup>
 const withdrawStore = useWithdrawStore()
@@ -146,7 +148,15 @@ const loadData = async () => {
     data.value = withdrawStore.withdrawDetail
 }
 
+// หลัง Cutoff M3 ห้ามอนุมัติ (ยกเว้น IT): แจ้งเตือนแล้วคืน true เพื่อให้ผู้เรียกหยุดทำงาน
+function blockedByCutoff() {
+    if (!isM3Cutoff()) return false
+    toast.error(M3_CUTOFF_MESSAGE, { theme: 'colored' })
+    return true
+}
+
 function onApproveClick() {
+    if (blockedByCutoff()) return
     showAlert.value = true
 }
 
@@ -180,7 +190,10 @@ function statusLabel(status) {
 }
 
 async function approveStatus(statusBool) {
+    // เช็คซ้ำ กันกรณีเปิดหน้าต่างค้างไว้ข้ามวัน
+    if (statusBool && blockedByCutoff()) return
     await withdrawStore.approve(route.params.id, statusBool)
+    if (withdrawStore.approveError) toast.error(withdrawStore.approveError, { theme: 'colored' })
     // window.location.reload()
     // Optionally: send API request here!
     // await axios.post('/api/approve', { ... })

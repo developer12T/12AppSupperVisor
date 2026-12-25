@@ -59,7 +59,7 @@
                     <div class="flex justify-between">
                         <div class="text-sm text-gray-500">พื้นที่: <span class="font-semibold">{{ item.area }}</span>
                         </div>
-                        <div class="text-sm text-gray-500">Sale: <span class="font-semibold">{{ item.sale.fullname
+                        <div class="text-sm text-gray-500">Sale: <span class="font-semibold">{{ item.sale?.fullname || 'รอสรรหา'
                                 }}</span>
                         </div>
                     </div>
@@ -67,7 +67,7 @@
                         <div class="text-sm text-gray-500">ประเภท: <span class="font-semibold">{{ item.orderTypeName
                                 }}</span>
                         </div>
-                        <div class="text-sm text-gray-500">เบอร์โทร: <span class="font-semibold">{{ item.sale.tel
+                        <div class="text-sm text-gray-500">เบอร์โทร: <span class="font-semibold">{{ item.sale?.tel || '-'
                                 }}</span>
                         </div>
                     </div>

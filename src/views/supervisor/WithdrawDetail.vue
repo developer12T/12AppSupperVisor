@@ -210,8 +210,10 @@
 <script setup>
 import { useRoute, useRouter } from 'vue-router'
 import { onMounted, ref } from 'vue'
-import { useWithdrawStore } from '../../store/modules/withdraw'
+import { useWithdrawStore, isM3Cutoff, M3_CUTOFF_MESSAGE } from '../../store/modules/withdraw'
 import Info from '../../views/Info.vue'
+import { toast } from 'vue3-toastify'
+import 'vue3-toastify/dist/index.css'
 import LoadingOverlay from '../LoadingOverlay.vue' // ปรับ path ตามโปรเจกต์
 
 
@@ -238,10 +240,26 @@ const loadData = async () => {
     isLoading.value = false
 }
 
+// หลัง Cutoff M3 ห้ามอนุมัติ (ยกเว้น IT): แจ้งเตือนแล้วคืน true เพื่อให้ผู้เรียกหยุดทำงาน
+function blockedByCutoff() {
+    if (!isM3Cutoff()) return false
+    toast.error(M3_CUTOFF_MESSAGE, { theme: 'colored' })
+    return true
+}
+
+// API ปฏิเสธ: แจ้งเตือนแล้วคืน true เพื่อไม่ให้รีโหลดทับข้อความ
+function showApproveError() {
+    if (!withdrawStore.approveError) return false
+    toast.error(withdrawStore.approveError, { theme: 'colored' })
+    return true
+}
+
 function onApproveClick() {
+    if (blockedByCutoff()) return
     showAlert.value = true
 }
 function onApproveCreditClick() {
+    if (blockedByCutoff()) return
     showAlertCredit.value = true
 }
 
@@ -312,7 +330,10 @@ function statusLabel(status) {
 }
 
 async function approveStatus(statusBool) {
+    // เช็คซ้ำ กันกรณีเปิดหน้าต่างค้างไว้ข้ามวัน
+    if (statusBool && blockedByCutoff()) return
     await withdrawStore.approve(route.params.id, statusBool)
+    if (showApproveError()) return
     window.location.reload()
 }
 
@@ -327,8 +348,10 @@ async function addRemarkWarehouse() {
 
 
 async function approveCreditStatus(status) {
+    if (status === 'approved' && blockedByCutoff()) return
 
     await withdrawStore.approveWithdrawCredit('cash', route.params.id, status)
+    if (showApproveError()) return
     window.location.reload()
 
 }

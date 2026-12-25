@@ -71,6 +71,13 @@ const supervisorRoutes = [
         component: () => import('../../views/supervisor/WithdrawDetail.vue')
       },
       {
+        path: 'vacant-withdraw',
+        meta: {
+          allowedRoles: ['supervisor', 'admin', 'area_manager', 'sale_manager']
+        },
+        component: () => import('../../views/supervisor/VacantWithdraw.vue')
+      },
+      {
         path: 'stock',
         component: () => import('../../views/supervisor/Stock.vue')
       },

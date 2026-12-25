@@ -2,15 +2,45 @@ import { defineStore } from 'pinia'
 import api, { setChannel } from '../../utils/axios'
 import socket, { setSocketChannel } from '../../utils/socket'
 
+// role dc เก็บรหัสคลังไว้ใน zone (เช่น 106) ไม่ใช่รหัสเขต จึงไม่ใช้เป็น filter
+const defaultZone = () =>
+  localStorage.getItem('role') === 'dc' ? '' : localStorage.getItem('zone')
+
+// ปิดการอนุมัติใบเบิกถาวรตั้งแต่ 26 ธ.ค. 2026 00:00 เวลาไทย (Cutoff ระบบ M3)
+const M3_CUTOFF_AT = new Date('2026-12-26T00:00:00+07:00')
+
+export const M3_CUTOFF_MESSAGE =
+  'ไม่อนุญาตให้อนุมัติใบเบิก เนื่องจาก Cutoff ระบบ M3'
+
+// username ของ IT ที่ยังอนุมัติได้หลัง Cutoff (ตัวพิมพ์เล็ก)
+const M3_CUTOFF_ALLOWED_USERS = ['saharat.pua']
+
+export const isM3Cutoff = () =>
+  new Date() >= M3_CUTOFF_AT &&
+  !M3_CUTOFF_ALLOWED_USERS.includes(
+    (localStorage.getItem('username') || '').trim().toLowerCase()
+  )
+
+// backend ใช้ token ยืนยันตัวผู้อนุมัติหลัง Cutoff
+const authHeaders = () => {
+  const token = JSON.parse(localStorage.getItem('token') || 'null')
+  return token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+}
+
+const approveErrorMessage = error =>
+  error.response?.data?.message || 'อนุมัติใบเบิกไม่สำเร็จ กรุณาลองใหม่'
+
 export const useWithdrawStore = defineStore('withdraws', {
   state: () => ({
     withdraw: [],
     withdrawDetail: {},
     count: 0,
-    status: 0
+    status: 0,
+    approveError: ''
   }),
   actions: {
     async approve(id, status) {
+      this.approveError = ''
       try {
         // setChannel(channel)
         const user = localStorage.getItem('fullName')
@@ -20,14 +50,17 @@ export const useWithdrawStore = defineStore('withdraws', {
             orderId: id,
             status: status,
             user: user
-          }
+          },
+          authHeaders()
         )
         this.status = response.data.status
       } catch (error) {
+        this.approveError = approveErrorMessage(error)
         console.log(error)
       }
     },
     async approveWithdrawCredit(channel, id, statusApprove) {
+      this.approveError = ''
       try {
         let status = ''
         setChannel(channel)
@@ -51,10 +84,12 @@ export const useWithdrawStore = defineStore('withdraws', {
             status: status,
             user: user,
             role: role
-          }
+          },
+          authHeaders()
         )
         this.status = response.data.status
       } catch (error) {
+        this.approveError = approveErrorMessage(error)
         console.log(error)
       }
     },
@@ -105,7 +140,7 @@ export const useWithdrawStore = defineStore('withdraws', {
         if (selectZone != '') {
           zone = selectZone
         } else {
-          zone = localStorage.getItem('zone')
+          zone = defaultZone()
         }
 
         if (selectArea != '') {
@@ -146,7 +181,7 @@ export const useWithdrawStore = defineStore('withdraws', {
         if (selectZone != '') {
           zone = selectZone
         } else {
-          zone = localStorage.getItem('zone')
+          zone = defaultZone()
         }
 
         if (selectArea != '') {
@@ -189,7 +224,7 @@ export const useWithdrawStore = defineStore('withdraws', {
         if (selectZone != '') {
           zone = selectZone
         } else {
-          zone = localStorage.getItem('zone')
+          zone = defaultZone()
         }
 
         if (selectArea != '') {
@@ -257,7 +292,7 @@ export const useWithdrawStore = defineStore('withdraws', {
         if (selectZone != '') {
           zone = selectZone
         } else {
-          zone = localStorage.getItem('zone')
+          zone = defaultZone()
         }
 
         const today = new Date()
