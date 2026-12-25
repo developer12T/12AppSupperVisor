@@ -23,7 +23,7 @@
             <select :value="activeWarehouse" class="select select-info w-72" @change="warehouse = $event.target.value">
                 <option value="">ทั้งหมด</option>
                 <option v-for="code in warehouseOptions" :key="code" :value="code">
-                    {{ [code, warehouses[code]].filter(Boolean).join(' ') }}
+                    {{ warehouseLabel(code) }}
                 </option>
             </select>
         </label>
@@ -56,7 +56,7 @@
                     <td>{{ r.name }}</td>
                     <td>{{ r.qtyPcs.toFixed(2) }}</td>
                     <td>{{ r.size }}</td>
-                    <td>{{ r.toWarehouse }}</td>
+                    <td>{{ r.warehouse }}</td>
                     <td>{{ r.sale }}</td>
                 </tr>
             </tbody>
@@ -79,7 +79,7 @@ const COLUMNS = [
     { label: 'สินค้า', width: 48 },
     { label: 'จำนวน', width: 12 },
     { label: 'Size', width: 10 },
-    { label: 'คลัง', width: 8 },
+    { label: 'คลัง', width: 36 },
     { label: 'พนักงานขาย', width: 40 }
 ]
 
@@ -149,6 +149,9 @@ const filteredPlans = computed(() =>
     warehousePlans.value.filter(p => !activeArea.value || p.area === activeArea.value)
 )
 
+// รหัสตามด้วยชื่อคลัง ถ้าไม่มีชื่อในระบบแสดงแค่รหัส
+const warehouseLabel = code => [code, props.warehouses[code]].filter(Boolean).join(' ')
+
 function saleLabel(plan) {
     if (plan.source === 'plan') return `${plan.area} (รอสรรหา)`
     const detail = [plan.sale?.fullname, plan.sale?.noTruck?.replace('-', '')].filter(Boolean).join(' / ')
@@ -165,7 +168,7 @@ const rows = computed(() =>
             name: item.name,
             qtyPcs: item.qtyPcs,
             size: item.size,
-            toWarehouse: p.toWarehouse,
+            warehouse: warehouseLabel(p.fromWarehouse),
             sale: saleLabel(p)
         })))
         .sort((a, b) =>
@@ -181,7 +184,7 @@ function exportExcel() {
         [TITLE],
         COLUMNS.map(c => c.label),
         ...rows.value.map((r, i) => [
-            i + 1, r.orderId || '-', r.id, r.name, r.qtyPcs, r.size, r.toWarehouse, r.sale
+            i + 1, r.orderId || '-', r.id, r.name, r.qtyPcs, r.size, r.warehouse, r.sale
         ])
     ])
     sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: COLUMNS.length - 1 } }]
