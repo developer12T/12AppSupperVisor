@@ -65,17 +65,25 @@ export const useVacantWithdrawStore = defineStore('vacantWithdraw', {
           throw new Error(errorMessage(error))
         })
     },
-    // ใบเบิกต้นทริปจริงของเดือนนั้น (ไม่รวมใบ NPD) ใช้ดูอย่างเดียว
-    async getOrders (tripPeriod, zone) {
-      this.orders = await api
-        .get('/api/cash/distribution/vacant/orders', {
-          ...config,
-          params: { tripPeriod, zone }
-        })
-        .then(r => r.data.data)
-        .catch(error => {
-          throw new Error(errorMessage(error))
-        })
+    // รายการรอสรรหาและใบเบิกต้นทริปจริง (ไม่รวมใบ NPD) ของหลายเดือนทริป ใช้ดูอย่างเดียว
+    async getSummary (tripPeriods, zone) {
+      const fetchAll = path =>
+        Promise.all(
+          tripPeriods.map(tripPeriod =>
+            api
+              .get(path, { ...config, params: { tripPeriod, zone } })
+              .then(r => r.data.data)
+          )
+        ).then(lists => lists.flat())
+      try {
+        const [plans, orders] = await Promise.all([
+          fetchAll('/api/cash/distribution/vacant'),
+          fetchAll('/api/cash/distribution/vacant/orders')
+        ])
+        return { plans, orders }
+      } catch (error) {
+        throw new Error(errorMessage(error))
+      }
     },
     async getProducts (area, period) {
       this.products = await api

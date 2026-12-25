@@ -5,16 +5,16 @@
         <div class="flex flex-wrap items-center gap-3 mb-4">
             <div class="mr-auto">
                 <h2 class="text-2xl font-bold">เบิกสินค้ารอสรรหา</h2>
-                <p v-if="view === 'summary'" class="text-gray-600">รายการรอสรรหาและใบเบิกต้นทริปจริงของเดือน{{ monthLabel }}</p>
+                <p v-if="view === 'summary'" class="text-gray-600">รายการรอสรรหาและใบเบิกต้นทริปจริงตามวันที่เบิก</p>
                 <p v-else class="text-gray-600">เบิกต้นทริปเดือน{{ monthLabel }} ให้เขตที่ยังไม่มีพนักงาน รายการนี้ไม่เข้า M3</p>
             </div>
-            <select :value="period" :disabled="isLoading || isBusy" class="select select-info w-48"
+            <select v-if="view === 'entry'" :value="period" :disabled="isLoading || isBusy" class="select select-info w-48"
                 aria-label="เลือกเดือน" @change="changeFilter($event, 'period')">
-                <option v-for="m in monthOptions" :key="m.period" :value="m.period">{{ m.label }}</option>
+                <option v-for="m in entryMonths" :key="m.period" :value="m.period">{{ m.label }}</option>
             </select>
-            <select v-if="canSelectZone" :value="selectedZone" :disabled="isLoading || isBusy"
+            <select v-if="view === 'entry' && canSelectZone" :value="selectedZone" :disabled="isLoading || isBusy"
                 class="select select-info w-40" aria-label="เลือกโซน" @change="changeFilter($event, 'zone')">
-                <option value="" :disabled="view === 'entry'">{{ view === 'entry' ? 'เลือกโซน' : 'ทุกโซน' }}</option>
+                <option value="" disabled>เลือกโซน</option>
                 <option v-for="z in store.zones" :key="z" :value="z">{{ z }}</option>
             </select>
         </div>
@@ -31,7 +31,8 @@
         </div>
 
         <VacantWarehouseSummary v-if="view === 'summary' && !loadError" :plans="store.plans" :orders="store.orders"
-            :warehouses="store.warehouses" :period="period" :zone="selectedZone" :loading="isLoading" />
+            :warehouses="store.warehouses" :zone="ownZone" :from="range.from" :to="range.to"
+            :min-date="MIN_DATE" :max-date="todayText" :loading="isLoading" @change-range="changeRange" />
 
         <div v-if="view === 'entry'" class="flex flex-col lg:flex-row gap-4 items-start">
             <!-- เขตในโซน -->
@@ -168,16 +169,27 @@ const monthOption = offset => {
 }
 // คีย์ได้เฉพาะเดือนหน้าและเดือนนี้ ส่วนแท็บสรุปดูย้อนหลังได้ถึงทริปแรกที่มีในระบบ
 const FIRST_TRIP = '202509'
+const MIN_DATE = '2025-08-01' // ใบของทริปแรกคีย์ล่วงหน้าได้หนึ่งเดือน
 const months = []
 for (let i = 1; monthOption(i).period >= FIRST_TRIP; i--) months.push(monthOption(i))
 const entryMonths = months.slice(0, 2)
+
+// ช่วงวันที่ของแท็บสรุป เริ่มที่เดือนนี้
+const todayText = today.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })
+const range = ref({ from: `${todayText.slice(0, 8)}01`, to: todayText })
+// ใบที่สร้างในเดือนหนึ่งเป็นได้ทั้งทริปเดือนนั้นและทริปเดือนถัดไป
+const tripPeriods = computed(() => {
+    const [year, month] = range.value.to.split('-').map(Number)
+    const first = range.value.from.slice(0, 7).replace('-', '')
+    const last = formatToYYYYMM(new Date(year, month, 1))
+    return months.map(m => m.period).filter(p => p >= first && p <= last)
+})
 
 const VIEWS = [
     { id: 'entry', label: 'คีย์เบิก' },
     { id: 'summary', label: 'สรุป' }
 ]
 const view = ref('entry')
-const monthOptions = computed(() => view.value === 'entry' ? entryMonths : months)
 const isLoading = ref(false)
 const isBusy = ref(false)
 const loadError = ref('')
@@ -230,23 +242,33 @@ async function init() {
     if (!loadError.value) await reload()
 }
 
+let summaryRequest = 0
 async function loadSummary() {
+    const request = ++summaryRequest
     selectedArea.value = ''
     store.plans = []
     store.orders = []
     isLoading.value = true
     loadError.value = ''
     try {
-        await Promise.all([
-            store.getPlans(period.value, selectedZone.value),
-            store.getOrders(period.value, selectedZone.value),
+        const [summary] = await Promise.all([
+            store.getSummary(tripPeriods.value, ownZone),
             store.getWarehouses()
         ])
+        // เปลี่ยนวันที่ระหว่างโหลด ใช้เฉพาะผลของครั้งล่าสุด
+        if (request === summaryRequest) Object.assign(store, summary)
     } catch (error) {
-        loadError.value = error.message
+        if (request === summaryRequest) loadError.value = error.message
     } finally {
-        isLoading.value = false
+        if (request === summaryRequest) isLoading.value = false
     }
+}
+
+async function changeRange(value) {
+    const loaded = tripPeriods.value.join()
+    range.value = value
+    // ยังอยู่ในเดือนที่โหลดไว้แล้ว แค่กรองใหม่
+    if (tripPeriods.value.join() !== loaded) await loadSummary()
 }
 
 async function reload() {
@@ -257,7 +279,6 @@ async function reload() {
 async function changeView(id) {
     if (id === view.value || !confirmLeave()) return
     view.value = id
-    if (!monthOptions.value.some(m => m.period === period.value)) period.value = months[0].period
     loadError.value = ''
     await reload()
 }

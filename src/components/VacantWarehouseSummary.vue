@@ -10,17 +10,13 @@
         </label>
         <label>
             <span class="block text-sm mb-1">วันที่เบิก ตั้งแต่</span>
-            <select :value="activeFrom" class="select select-info w-40" @change="dateFrom = $event.target.value">
-                <option value="">ทั้งหมด</option>
-                <option v-for="d in dateOptions" :key="d" :value="d">{{ formatDate(d) }}</option>
-            </select>
+            <input :value="from" type="date" required :min="minDate" :max="maxDate" class="input input-info w-40"
+                @change="changeDate($event, 'from')" @blur="$event.target.value = from" />
         </label>
         <label>
             <span class="block text-sm mb-1">ถึง</span>
-            <select :value="activeTo" class="select select-info w-40" @change="dateTo = $event.target.value">
-                <option value="">ทั้งหมด</option>
-                <option v-for="d in dateToOptions" :key="d" :value="d">{{ formatDate(d) }}</option>
-            </select>
+            <input :value="to" type="date" required :min="minDate" :max="maxDate" class="input input-info w-40"
+                @change="changeDate($event, 'to')" @blur="$event.target.value = to" />
         </label>
         <label>
             <span class="block text-sm mb-1">WH ต้นทาง</span>
@@ -41,7 +37,7 @@
         <button type="button" class="btn btn-success text-white ml-auto" :disabled="loading || !rows.length"
             @click="exportExcel">ออกไฟล์ Excel</button>
     </div>
-    <p v-if="!filteredPlans.length && !loading" class="text-gray-500 p-6">ไม่มีรายการเบิกในเดือนและโซนที่เลือก</p>
+    <p v-if="!filteredPlans.length && !loading" class="text-gray-500 p-6">ไม่มีรายการเบิกในช่วงวันที่ที่เลือก</p>
     <div v-else class="overflow-auto max-h-[75vh]">
         <table class="report w-full bg-white text-sm">
             <thead>
@@ -91,21 +87,31 @@ const props = defineProps({
     orders: { type: Array, required: true },
     // รหัสคลัง -> ชื่อคลัง
     warehouses: { type: Object, required: true },
-    period: { type: String, required: true },
+    // ช่วงวันที่เบิก รูปแบบ YYYY-MM-DD
+    from: { type: String, required: true },
+    to: { type: String, required: true },
+    minDate: { type: String, required: true },
+    maxDate: { type: String, required: true },
     zone: { type: String, default: '' },
     loading: { type: Boolean, default: false }
 })
 
+const emit = defineEmits(['changeRange'])
+
 const source = ref('')
-const dateFrom = ref('')
-const dateTo = ref('')
 const warehouse = ref('')
 const area = ref('')
 
 // วันที่ตามเวลาไทย รูปแบบ YYYY-MM-DD
 const thaiDate = time => new Date(time).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })
-const formatDate = day =>
-    new Date(`${day}T00:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })
+
+// ข้ามค่าที่พิมพ์ยังไม่ครบ ถ้าเลือกวันเริ่มหลังวันสิ้นสุดให้เลื่อนอีกช่องตาม
+function changeDate({ target }, key) {
+    if (!target.validity.valid) return
+    const range = { from: props.from, to: props.to, [key]: target.value }
+    if (range.from > range.to) range.from = range.to = target.value
+    emit('changeRange', range)
+}
 
 const savedPlans = computed(() =>
     [
@@ -113,16 +119,11 @@ const savedPlans = computed(() =>
         ...props.orders.map(p => ({ ...p, source: 'order', date: thaiDate(p.createdAt) }))
     ].filter(p => p.listProduct.length && (!source.value || p.source === source.value))
 )
-const dateOptions = computed(() => [...new Set(savedPlans.value.map(p => p.date))].sort())
-const activeFrom = computed(() => dateOptions.value.includes(dateFrom.value) ? dateFrom.value : '')
-// วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม
-const dateToOptions = computed(() => dateOptions.value.filter(d => d >= activeFrom.value))
-const activeTo = computed(() => dateToOptions.value.includes(dateTo.value) ? dateTo.value : '')
 const datePlans = computed(() =>
-    savedPlans.value.filter(p => p.date >= activeFrom.value && (!activeTo.value || p.date <= activeTo.value))
+    savedPlans.value.filter(p => p.date >= props.from && p.date <= props.to)
 )
 const warehouseOptions = computed(() => [...new Set(datePlans.value.map(p => p.fromWarehouse))].filter(Boolean).sort())
-// ถ้าเปลี่ยนเดือน/โซนแล้วไม่มีตัวที่เคยเลือก ให้กลับไปแสดงทั้งหมด
+// ถ้าเปลี่ยนช่วงวันที่แล้วไม่มีตัวที่เคยเลือก ให้กลับไปแสดงทั้งหมด
 const activeWarehouse = computed(() => warehouseOptions.value.includes(warehouse.value) ? warehouse.value : '')
 const warehousePlans = computed(() =>
     datePlans.value.filter(p => !activeWarehouse.value || p.fromWarehouse === activeWarehouse.value)
@@ -180,11 +181,10 @@ function exportExcel() {
     const sourceName = { plan: 'รอสรรหา', order: 'ใบเบิกจริง' }[source.value]
     const parts = [
         TITLE,
-        props.period,
         props.zone,
         sourceName,
-        activeFrom.value && `ตั้งแต่${activeFrom.value}`,
-        activeTo.value && `ถึง${activeTo.value}`,
+        `ตั้งแต่${props.from}`,
+        `ถึง${props.to}`,
         activeWarehouse.value && `WH${activeWarehouse.value}`,
         activeArea.value
     ]
